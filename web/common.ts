@@ -164,7 +164,8 @@ export function getChangeDrafts(plugin: PluginApi, change: ChangeInfo) {
  * Prepares the revert commit message description.
  *
  * Converts revert-of-revert to reland, inserts a Failure Link placeholder
- * (if not a reland), and appends the quoted original commit message.
+ * (if not a reland) or relabels "Reason for revert" as "Changes since original"
+ * (if a reland), and appends the quoted original commit message.
  */
 export function prepareRevertDescription(
   revertMsg: string,
@@ -173,7 +174,9 @@ export function prepareRevertDescription(
   // Show reverts-of-reverts as relands instead.
   let newMessage = revertMsg.replace(/^Revert\^\d+ "(.*)"/, 'Reland "$1"');
 
-  if (!newMessage.startsWith('Reland "')) {
+  if (newMessage.startsWith('Reland "')) {
+    newMessage = newMessage.replace(/^Reason for revert: /m, 'Changes since original: ');
+  } else {
     newMessage += '\nFailure Link: <LINK TO FAILURE>\n';
   }
 

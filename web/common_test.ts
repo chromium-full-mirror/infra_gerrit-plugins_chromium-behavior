@@ -83,10 +83,15 @@ suite('common-test', () => {
     assert.equal(trailer, 'Trailer: a,b\nTrailer: c\n');
   });
 
-  test('prepareRevertDescription replaces Revert^$num with Reland and does not add placeholder', () => {
-    const revertMsg = 'Revert^2 "Release Deadbeef 0.123.1 to prod"';
+  test('prepareRevertDescription replaces Revert^$num with Reland and relabels "Reason for revert"', () => {
+    const revertMsg =
+      'Revert^2 "Release Deadbeef 0.123.1 to prod"\n\n' +
+      'This reverts commit 676767.\n\n' +
+      'Reason for revert: <MUST SPECIFY REASON HERE>\n';
     const expected =
-      'Reland "Release Deadbeef 0.123.1 to prod"' +
+      'Reland "Release Deadbeef 0.123.1 to prod"\n\n' +
+      'This reverts commit 676767.\n\n' +
+      'Changes since original: <MUST SPECIFY REASON HERE>\n' +
       "\nOriginal change's description:\n>";
     assert.equal(prepareRevertDescription(revertMsg, ''), expected);
   });

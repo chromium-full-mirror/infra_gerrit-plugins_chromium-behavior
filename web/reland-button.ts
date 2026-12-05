@@ -145,6 +145,7 @@ async function createReland(plugin: PluginApi, notify: string) {
   const subject = 'Reland "' + String(_CURR_CHANGE.subject) + '"\n\n';
   const disclaimer =
     `This is a reland of commit ${_CURR_CHANGE.current_revision}` +
+    '\n\nChanges since original: <WHAT MAKES RELANDING SAFE>' +
     "\n\nOriginal change's description:\n";
   const quote = orig.replace(/^/gm, '> ').replace(/^> $/gm, '>');
   let message = subject + disclaimer + quote;
