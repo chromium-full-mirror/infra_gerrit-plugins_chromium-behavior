@@ -115,6 +115,40 @@ function installRelandButton(
 }
 
 /**
+ * Prepares the commit message for a reland of a change.
+ *
+ * @param subject - the subject of the original change
+ * @param revision - the commit SHA of the original change
+ * @param originalMsg - the commit message of the original change
+ * @returns the reland commit message
+ */
+export function prepareRelandDescription(
+  subject: string,
+  revision: string,
+  originalMsg: string
+): string {
+  const orig = originalMsg.trim();
+  const relandSubject = `Reland "${subject}"\n\n`;
+  const disclaimer =
+    `This is a reland of commit ${revision}` +
+    '\n\nChanges since original: <WHAT MAKES RELANDING SAFE>' +
+    "\n\nOriginal change's description:\n";
+  const quote = orig.replace(/^/gm, '> ').replace(/^> $/gm, '>');
+  let message = relandSubject + disclaimer + quote;
+  // Carry over bug/trybot footers. Preserve `Fixed:` so a reopened bug is
+  // closed again when the reland lands.
+  const footers =
+    getTrailer(orig, 'Bug') +
+    getTrailer(orig, 'Fixed') +
+    getTrailer(orig, 'Issue') +
+    getTrailer(orig, 'Cq-Include-Trybots');
+  if (footers) {
+    message += '\n\n' + footers;
+  }
+  return message.trim();
+}
+
+/**
  * createReland relands a change with a given notification level.
  *
  * @param plugin - the plugin object
@@ -138,22 +172,12 @@ async function createReland(plugin: PluginApi, notify: string) {
   const changeActions = plugin.changeActions();
   changeActions.setEnabled(_NEW_KEY, false);
   changeActions.setLabel(_NEW_KEY, 'Reopening...');
-  let orig = '';
-  if (currentRevision.commit) {
-    orig = currentRevision.commit.message.trim();
-  }
-  const subject = 'Reland "' + String(_CURR_CHANGE.subject) + '"\n\n';
-  const disclaimer =
-    `This is a reland of commit ${_CURR_CHANGE.current_revision}` +
-    '\n\nChanges since original: <WHAT MAKES RELANDING SAFE>' +
-    "\n\nOriginal change's description:\n";
-  const quote = orig.replace(/^/gm, '> ').replace(/^> $/gm, '>');
-  let message = subject + disclaimer + quote;
-  const bugFooter = getTrailer(orig, 'Bug');
-  const cqFooter = getTrailer(orig, 'Cq-Include-Trybots');
-  if (bugFooter || cqFooter) {
-    message += '\n\n' + bugFooter + cqFooter;
-  }
+  const orig = currentRevision.commit ? currentRevision.commit.message : '';
+  const message = prepareRelandDescription(
+    _CURR_CHANGE.subject,
+    _CURR_CHANGE.current_revision,
+    orig
+  );
   const url =
     '/changes/' +
     String(_CURR_CHANGE._number) +
@@ -161,7 +185,7 @@ async function createReland(plugin: PluginApi, notify: string) {
     String(_CURR_CHANGE.revisions[_CURR_CHANGE.current_revision]._number) +
     '/cherrypick';
   const body = {
-    message: message.trim(),
+    message,
     destination: _CURR_CHANGE.branch,
     notify,
     keep_reviewers: true,
