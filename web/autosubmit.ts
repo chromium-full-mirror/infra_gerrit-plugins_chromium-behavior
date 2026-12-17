@@ -23,7 +23,7 @@ import {
   ChangeInfo,
 } from '@gerritcodereview/typescript-api/rest-api';
 
-import {html, LitElement} from 'lit';
+import {css, html, LitElement} from 'lit';
 
 import {customElement, property, state} from 'lit/decorators.js';
 
@@ -389,6 +389,16 @@ function quickApproveHandler(
   key: string
 ) {
   return async function () {
+    if (
+      isLabelApproved(change, AUTOSUBMIT_LABEL) &&
+      !isLabelApproved(change, CQ_LABEL)
+    ) {
+      // The loaded change already says we need to ask, so open the popup
+      // right away instead of waiting for a network round trip. The popup
+      // re-checks Auto-Submit before voting CQ+2 (see crbug.com/928746).
+      await openAutosubmitPopup(plugin);
+      return;
+    }
     const refreshedChangeObj = await getChangeObj(plugin, change);
     // Disable the auto approve button.
     changeActions.setEnabled(key, false);
@@ -413,6 +423,24 @@ function quickApproveHandler(
   };
 }
 
+function showAlert(plugin: PluginApi, message: string) {
+  plugin
+    .changeActions()
+    .ensureEl()
+    .dispatchEvent(
+      new CustomEvent('show-alert', {
+        detail: {message, showDismiss: true},
+        bubbles: true,
+        composed: true,
+      })
+    );
+}
+
+/** Resets module-level state for unit tests. */
+export function resetAutoSubmitStateForTesting() {
+  AUTOSUBMIT_POPUP = null;
+}
+
 async function openAutosubmitPopup(plugin: PluginApi) {
   if (AUTOSUBMIT_POPUP) {
     // Make sure the popup is completely closed before we open it.
@@ -432,10 +460,28 @@ export class AutosubmitPopup extends LitElement {
   @state()
   unresolvedCommentsOrDrafts = false;
 
+  // True while re-checking Auto-Submit after "Trigger Autosubmit" is clicked.
+  @state()
+  checking = false;
+
+  static override get styles() {
+    // Reserve room in the footer for the loading spinner so toggling `loading`
+    // does not widen the dialog or shift its text and buttons.
+    return css`
+      gr-dialog {
+        min-width: 450px;
+      }
+    `;
+  }
+
   override render() {
     return html`<gr-dialog
       id="autosubmitDialog"
       confirm-label="Trigger Autosubmit"
+      ?disabled=${this.checking}
+      .disableCancel=${this.checking}
+      ?loading=${this.checking}
+      loading-label=""
       @confirm=${this.handleConfirm}
       cancel-label="Approve without Autosubmit"
       @cancel=${this.handleCancel}
@@ -462,8 +508,36 @@ export class AutosubmitPopup extends LitElement {
     this._setUnresolvedCommentsOrDrafts();
   }
 
-  private handleConfirm() {
-    this.setApprovalLabels(true);
+  private async handleConfirm() {
+    if (this.checking || !CHANGE) {
+      return;
+    }
+    // The popup opened from the labels the page was loaded with, so make
+    // sure Auto-Submit is still set before voting CQ+2.
+    this.checking = true;
+    // Set if the change should not be sent to the CQ after all.
+    let skipReason = '';
+    try {
+      const refreshedChangeObj = await getChangeObj(this.plugin, CHANGE);
+      if (!isLabelApproved(refreshedChangeObj, AUTOSUBMIT_LABEL)) {
+        skipReason = 'Auto-Submit was turned off';
+      }
+    } catch (err) {
+      console.error(err);
+      skipReason = 'Could not check Auto-Submit';
+    }
+    if (!this.isConnected) {
+      // The popup was dismissed while checking.
+      return;
+    }
+    if (skipReason) {
+      showAlert(
+        this.plugin,
+        `${skipReason}, so this change was approved without sending it to ` +
+          'the CQ.'
+      );
+    }
+    this.setApprovalLabels(!skipReason);
     AUTOSUBMIT_POPUP?.close();
   }
 
